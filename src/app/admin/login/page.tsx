@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { AlertCircle, Loader2, Lock } from "lucide-react";
+import { AlertCircle, Loader2, Lock, Sparkles } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 
 export default function AdminLoginPage() {
@@ -11,7 +11,14 @@ export default function AdminLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  function getSafeNext(): string {
+    const params = new URLSearchParams(window.location.search);
+    const next = params.get("next");
+    return next && next.startsWith("/") && !next.startsWith("//") ? next : "/admin";
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -32,15 +39,32 @@ export default function AdminLoginPage() {
         return;
       }
 
-      const params = new URLSearchParams(window.location.search);
-      const next = params.get("next");
-      const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/admin";
-
-      router.push(safeNext);
+      router.push(getSafeNext());
       router.refresh();
     } catch {
       setError("Network error. Please try again.");
       setLoading(false);
+    }
+  }
+
+  async function handleDemoLogin() {
+    setError(null);
+    setDemoLoading(true);
+
+    try {
+      const res = await fetch("/api/auth/demo", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Demo login failed.");
+        setDemoLoading(false);
+        return;
+      }
+
+      router.push(getSafeNext());
+      router.refresh();
+    } catch {
+      setError("Network error. Please try again.");
+      setDemoLoading(false);
     }
   }
 
@@ -94,7 +118,7 @@ export default function AdminLoginPage() {
             />
           </div>
 
-          <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+          <button type="submit" disabled={loading || demoLoading} className="btn-primary w-full py-3">
             {loading ? (
               <>
                 <Loader2 size={16} className="animate-spin" />
@@ -107,6 +131,39 @@ export default function AdminLoginPage() {
               </>
             )}
           </button>
+
+          <div className="relative py-1">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-cream-200" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase tracking-wider">
+              <span className="bg-white px-2 text-coffee-400">or</span>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={handleDemoLogin}
+              disabled={loading || demoLoading}
+              className="btn-secondary w-full py-2.5"
+            >
+              {demoLoading ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  Opening demo...
+                </>
+              ) : (
+                <>
+                  <Sparkles size={16} />
+                  Try Demo Login
+                </>
+              )}
+            </button>
+            <p className="text-center text-xs text-coffee-400">
+              Instant access to explore the admin dashboard.
+            </p>
+          </div>
         </form>
 
         <div className="text-center">
