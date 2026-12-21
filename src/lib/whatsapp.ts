@@ -28,6 +28,88 @@ export function renderBirthdayMessage(
     .replaceAll("{{discount_percentage}}", String(params.discountPercentage));
 }
 
+async function sendViaTwilioWhatsApp(params: {
+  mobileNumber: string;
+  renderedMessage: string;
+}): Promise<WhatsAppSendResult> {
+  const accountSid = process.env.TWILIO_ACCOUNT_SID;
+  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  const rawFrom = process.env.TWILIO_WHATSAPP_FROM || "whatsapp:+14155238886";
+  const from = rawFrom.startsWith("whatsapp:") ? rawFrom : `whatsapp:${rawFrom}`;
+
+  if (!accountSid || !authToken) {
+    return {
+      success: false,
+      testMode: false,
+      deliveryStatus: "Failed",
+      errorMessage:
+        "TWILIO_ACCOUNT_SID or TWILIO_AUTH_TOKEN is not configured in environment variables.",
+      renderedMessage: params.renderedMessage,
+    };
+  }
+
+  const recipientDigits = toWhatsAppRecipient(params.mobileNumber);
+  const to = `whatsapp:+${recipientDigits}`;
+  const endpoint = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(
+    accountSid
+  )}/Messages.json`;
+
+  const body = new URLSearchParams({
+    To: to,
+    From: from,
+    Body: params.renderedMessage,
+  });
+
+  const authHeader = Buffer.from(`${accountSid}:${authToken}`).toString("base64");
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${authHeader}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: body.toString(),
+    });
+
+    const data = (await response.json()) as {
+      sid?: string;
+      message?: string;
+      error_message?: string;
+    };
+
+    if (!response.ok) {
+      return {
+        success: false,
+        testMode: false,
+        deliveryStatus: "Failed",
+        errorMessage:
+          data.message ||
+          data.error_message ||
+          `Twilio WhatsApp API error (HTTP ${response.status})`,
+        renderedMessage: params.renderedMessage,
+      };
+    }
+
+    return {
+      success: true,
+      testMode: false,
+      deliveryStatus: "Accepted",
+      providerMessageId: data.sid,
+      renderedMessage: params.renderedMessage,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      testMode: false,
+      deliveryStatus: "Failed",
+      errorMessage:
+        error instanceof Error ? error.message : "Network error calling Twilio WhatsApp API.",
+      renderedMessage: params.renderedMessage,
+    };
+  }
+}
+
 export async function sendWhatsAppBirthdayMessage(params: {
   mobileNumber: string;
   customerName: string;
@@ -52,6 +134,15 @@ export async function sendWhatsAppBirthdayMessage(params: {
       deliveryStatus: "Test Logged",
       renderedMessage,
     };
+  }
+
+  const provider = (process.env.WHATSAPP_PROVIDER || "meta").trim().toLowerCase();
+
+  if (provider === "twilio") {
+    return sendViaTwilioWhatsApp({
+      mobileNumber: params.mobileNumber,
+      renderedMessage,
+    });
   }
 
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
@@ -142,6 +233,12 @@ export async function sendWhatsAppBirthdayMessage(params: {
 }
 
 export function isWhatsAppConfigured(): boolean {
+  const provider = (process.env.WHATSAPP_PROVIDER || "meta").trim().toLowerCase();
+
+  if (provider === "twilio") {
+    return Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN);
+  }
+
   return Boolean(
     process.env.WHATSAPP_ACCESS_TOKEN &&
       process.env.WHATSAPP_PHONE_NUMBER_ID &&
